@@ -34,6 +34,19 @@ pub struct Usage {
     /// Model-specific weekly usage: Fable for Claude or Argon for Antigravity.
     #[serde(default)]
     pub weekly_extra: Option<f64>,
+    /// Antigravity: the "Claude and GPT models" group (Claude/GPT models used inside
+    /// Antigravity), 5-hour window, percent used
+    #[serde(default)]
+    pub alt_session: Option<f64>,
+    /// Antigravity: reset of that group's 5-hour window, epoch seconds
+    #[serde(default)]
+    pub alt_session_reset: Option<f64>,
+    /// Antigravity: that group's weekly window, percent used
+    #[serde(default)]
+    pub alt_weekly: Option<f64>,
+    /// Antigravity: reset of that group's weekly window, epoch seconds
+    #[serde(default)]
+    pub alt_weekly_reset: Option<f64>,
 }
 
 /// Claude's plan from its login file: only the two plan fields are kept, never the tokens.
@@ -388,7 +401,7 @@ pub fn codex() -> Result<Usage> {
         source: "api".into(),
         plan: json!({"plan_type": plan_field(&r.body, "plan_type")}),
         coupons: r.body["rate_limit_reset_credits"]["available_count"].as_u64().unwrap_or(0),
-        weekly_extra: None,
+        ..Default::default()
     })
 }
 
@@ -617,7 +630,31 @@ impl Antigravity {
         u.weekly_extra = groups.iter().flat_map(|g| g["buckets"].as_array().into_iter().flatten())
             .find(|b| b["window"] == "weekly" && b["id"].as_str().is_some_and(|id| id.contains("argon")))
             .map(used);
+        // the Claude/GPT group, shown under the Gemini bars (never the group already shown above)
+        Self::fill_claude_gpt(groups.iter().filter(|other| !std::ptr::eq(*other, g)), u, "remaining_fraction", "reset_time");
         u.session.is_some() || u.weekly.is_some()
+    }
+
+    /// The "Claude and GPT models" group: bucket ids starting with "3p-", or "Claude" in its name.
+    fn is_claude_gpt_group(g: &Value) -> bool {
+        let named = ["name", "displayName"].iter().any(|k| g[*k].as_str().is_some_and(|s| s.to_lowercase().contains("claude")));
+        named
+            || g["buckets"].as_array().into_iter().flatten()
+                .any(|b| ["id", "bucketId"].iter().any(|k| b[*k].as_str().is_some_and(|id| id.starts_with("3p-"))))
+    }
+
+    /// Fills the `alt_*` fields from the first Claude/GPT group's 5-hour and weekly buckets;
+    /// `frac` and `reset` are the field names (the CLI and the API spell them differently).
+    fn fill_claude_gpt<'a>(groups: impl IntoIterator<Item = &'a Value>, u: &mut Usage, frac: &str, reset: &str) {
+        let Some(g) = groups.into_iter().find(|g| Self::is_claude_gpt_group(g)) else { return };
+        for b in g["buckets"].as_array().into_iter().flatten() {
+            let used = (1.0 - b[frac].as_f64().unwrap_or(1.0).clamp(0.0, 1.0)) * 100.0;
+            match b["window"].as_str().map(str::to_lowercase).as_deref() {
+                Some("5h") => (u.alt_session, u.alt_session_reset) = (Some(used), iso(&b[reset])),
+                Some("weekly") => (u.alt_weekly, u.alt_weekly_reset) = (Some(used), iso(&b[reset])),
+                _ => {}
+            }
+        }
     }
 
     /// The CLI's /usage when agy is installed, else the API. The plan name always comes from
@@ -678,6 +715,8 @@ impl Antigravity {
                 }
             }
         }
+        // the summary's groups are the Claude/GPT one; also shown on its own under the Gemini bars
+        Self::fill_claude_gpt(j["groups"].as_array().into_iter().flatten(), &mut u, "remainingFraction", "resetTime");
         // The summary leaves out the Gemini group; each model's own quota still has it. Two
         // calls give it, and replicas have been seen answering with an older value, so the most
         // used wins. A reset within 6 hours is the 5-hour window, a later one the weekly.
@@ -735,12 +774,49 @@ mod tests {
         assert!((u.session.unwrap() - 25.0).abs() < 1e-6 && (u.weekly.unwrap() - 1.0).abs() < 1e-6);
         assert_eq!(u.weekly_reset, iso(&json!("2026-11-07T12:03:38Z")));
         assert!((u.weekly_extra.unwrap() - 50.0).abs() < 1e-6);
+        // the Claude/GPT group, by window
+        assert_eq!((u.alt_session, u.alt_weekly), (Some(0.0), Some(0.0)));
+        assert_eq!(u.alt_session_reset, iso(&json!("2026-10-31T17:49:22Z")));
+        assert_eq!(u.alt_weekly_reset, iso(&json!("2026-11-07T12:49:22Z")));
         // without the Argon group: no second weekly value, nothing else changes
         let gone = json!([groups[0].clone(), groups[1].clone()]);
         let mut v = Usage::default();
         assert!(Antigravity::from_cli(&gone, &mut v));
         assert_eq!((v.weekly_extra, v.session, v.weekly), (None, u.session, u.weekly));
         assert!(!Antigravity::from_cli(&json!("error"), &mut Usage::default()));
+    }
+
+    #[test]
+    fn antigravity_cli_claude_gpt_group() {
+        let gemini = json!({"name": "Gemini Models", "buckets": [
+            {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.85, "reset_time": "2026-11-29T15:51:00Z"},
+            {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.48, "reset_time": "2026-11-22T20:51:00Z"}]});
+        let argon = json!({"name": "Gemini 4 Argon", "buckets": [
+            {"id": "gemini-argon-wtu-weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": "2026-11-29T17:00:00Z"}]});
+        // found by name alone (other bucket ids) and by "3p-" ids alone (other name)
+        let by_name = json!({"name": "Claude and GPT models", "buckets": [
+            {"id": "x-5h", "window": "5h", "remaining_fraction": 0.99, "reset_time": "2026-11-22T21:49:00Z"},
+            {"id": "x-weekly", "window": "weekly", "remaining_fraction": 0.88, "reset_time": "2026-11-29T16:49:00Z"}]});
+        let by_id = json!({"name": "Third-party models", "buckets": [
+            {"id": "3p-5h", "window": "5h", "remaining_fraction": 0.99, "reset_time": "2026-11-22T21:49:00Z"},
+            {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.88, "reset_time": "2026-11-29T16:49:00Z"}]});
+        for alt in [by_name, by_id] {
+            let mut u = Usage::default();
+            assert!(Antigravity::from_cli(&json!([gemini, alt, argon]), &mut u));
+            assert!((u.alt_session.unwrap() - 1.0).abs() < 1e-6 && (u.alt_weekly.unwrap() - 12.0).abs() < 1e-6);
+            assert_eq!(u.alt_session_reset, iso(&json!("2026-11-22T21:49:00Z")));
+            assert!((u.session.unwrap() - 52.0).abs() < 1e-6 && (u.weekly.unwrap() - 15.0).abs() < 1e-6);
+        }
+        // group missing: the new fields are None, everything else as before
+        let mut u = Usage::default();
+        assert!(Antigravity::from_cli(&json!([gemini, argon]), &mut u));
+        assert_eq!((u.alt_session, u.alt_session_reset, u.alt_weekly, u.alt_weekly_reset), (None, None, None, None));
+        assert!((u.session.unwrap() - 52.0).abs() < 1e-6 && (u.weekly.unwrap() - 15.0).abs() < 1e-6);
+        assert_eq!(u.weekly_reset, iso(&json!("2026-11-29T15:51:00Z")));
+        assert_eq!(u.weekly_extra, Some(0.0));
+        // an old cache without the new fields still loads
+        let old: Usage = serde_json::from_value(json!({"session": 10.0, "session_reset": null, "weekly": 20.0, "weekly_reset": null})).unwrap();
+        assert_eq!((old.alt_session, old.alt_weekly), (None, None));
     }
 
     #[test]

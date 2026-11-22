@@ -145,7 +145,13 @@ pub(super) fn draw_ai(cv: &mut Canvas, st: &State, x: f32, top: f32) {
             Some(u) => [(u.session, u.session_reset, None), (u.weekly, u.weekly_reset, u.weekly_extra)],
             None => [(None, None, None), (None, None, None)],
         };
-        for (cx, (pct, reset, extra)) in [c1, c2].into_iter().zip(cells) {
+        // Antigravity's Claude/GPT group: a smaller line under the Gemini bars, the reset times move down
+        let alt = match u.filter(|_| *name == "Antigravity") {
+            Some(u) => [(u.alt_session, u.alt_session_reset), (u.alt_weekly, u.alt_weekly_reset)],
+            None => [(None, None), (None, None)],
+        };
+        let reset_y = if alt.iter().any(|(pct, _)| pct.is_some()) { y + 93.0 } else { y + 85.0 };
+        for ((cx, (pct, reset, extra)), (alt_pct, alt_reset)) in [c1, c2].into_iter().zip(cells).zip(alt) {
             let refilled = reset.is_some_and(|r| r <= epoch_now());
             let pct = pct.map(|used| if refilled { 0.0 } else { used });
             if let Some(used) = pct {
@@ -169,8 +175,18 @@ pub(super) fn draw_ai(cv: &mut Canvas, st: &State, x: f32, top: f32) {
                     cv.text(x + 6.0, top + 2.0, label, font, [19, 27, 39]);
                 }
             }
+            if let Some(used) = alt_pct {
+                let used = if alt_reset.is_some_and(|r| r <= epoch_now()) { 0.0 } else { used };
+                let label = "Claude·GPT";
+                let font = ko(13.0, false);
+                let val = format!("{}%", shown_left(used));
+                let f_alt = num(17.0, Face::NumSemi);
+                cv.text(cx, y + 60.0, &val, f_alt, if used >= 90.0 { [227, 133, 108] } else { [232, 238, 246] });
+                cv.text(cx + cv.text_len(&val, f_alt) + 6.0, y + 64.0, label, font, [137, 155, 179]);
+                remaining_bar(cv, cx, y + 82.0, width, 5.0, used, mix(color, [19, 27, 39], 0.7), false);
+            }
             if let Some(reset) = reset {
-                draw_reset_time(cv, cx, y + 85.0, reset - epoch_now());
+                draw_reset_time(cv, cx, reset_y, reset - epoch_now());
             }
         }
     }
