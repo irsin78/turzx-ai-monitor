@@ -150,7 +150,7 @@ pub(super) fn draw_ai(cv: &mut Canvas, st: &State, x: f32, top: f32) {
             Some(u) => [(u.alt_session, u.alt_session_reset), (u.alt_weekly, u.alt_weekly_reset)],
             None => [(None, None), (None, None)],
         };
-        let reset_y = if alt.iter().any(|(pct, _)| pct.is_some()) { y + 93.0 } else { y + 85.0 };
+        let reset_y = if alt.iter().any(|(pct, _)| pct.is_some()) { y + 104.0 } else { y + 85.0 };
         for ((cx, (pct, reset, extra)), (alt_pct, alt_reset)) in [c1, c2].into_iter().zip(cells).zip(alt) {
             let refilled = reset.is_some_and(|r| r <= epoch_now());
             let pct = pct.map(|used| if refilled { 0.0 } else { used });
@@ -178,12 +178,13 @@ pub(super) fn draw_ai(cv: &mut Canvas, st: &State, x: f32, top: f32) {
             if let Some(used) = alt_pct {
                 let used = if alt_reset.is_some_and(|r| r <= epoch_now()) { 0.0 } else { used };
                 let label = "Claude·GPT";
-                let font = ko(13.0, false);
                 let val = format!("{}%", shown_left(used));
-                let f_alt = num(17.0, Face::NumSemi);
-                cv.text(cx, y + 60.0, &val, f_alt, if used >= 90.0 { [227, 133, 108] } else { [232, 238, 246] });
-                cv.text(cx + cv.text_len(&val, f_alt) + 6.0, y + 64.0, label, font, [137, 155, 179]);
-                remaining_bar(cv, cx, y + 82.0, width, 5.0, used, mix(color, [19, 27, 39], 0.7), false);
+                let f_alt = num(21.0, Face::NumSemi);
+                let label_x = cx + cv.text_len(&val, f_alt) + 6.0;
+                let font = fit_ko(cv, label, &[15.0, 14.0, 13.0], false, cx + width - label_x);
+                cv.text(cx, y + 59.0, &val, f_alt, if used >= 90.0 { [227, 133, 108] } else { [232, 238, 246] });
+                cv.text(label_x, y + 65.0, label, font, [137, 155, 179]);
+                remaining_bar(cv, cx, y + 88.0, width, 8.0, used, mix(color, [19, 27, 39], 0.7), false);
             }
             if let Some(reset) = reset {
                 draw_reset_time(cv, cx, reset_y, reset - epoch_now());
