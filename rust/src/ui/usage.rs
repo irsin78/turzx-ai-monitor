@@ -87,18 +87,13 @@ pub fn mascot_areas() -> [crate::mascot::Area; 3] {
 
 pub(super) fn draw_ai(cv: &mut Canvas, st: &State, x: f32, top: f32) {
     let (c1, c2) = (x + AI_C1, x + AI_C2);
-    let c3 = c2 + (c2 - c1);
-    let width = (COL_C.1 - c3).min(c2 - c1 - 16.0);
+    let width = AI_BAR_W;
     let statuses = agent_statuses(st);
     let f_val = num(32.0, Face::Num);
     cv.caps(x, top, "AI Left", 16.0, Some([222, 173, 118]), 2.5, false);
     cv.caps(c1, top, "5 Hours", 14.0, Some([137, 155, 179]), 2.0, false);
     cv.caps(c2, top, "Weekly", 14.0, Some([137, 155, 179]), 2.0, false);
     let ai = &config::get().ai;
-    let enabled = [ai.claude, ai.codex, ai.antigravity];
-    if AI_NAMES.iter().zip(enabled).any(|(name, on)| on && st.ai.get(name).is_some_and(|u| u.weekly_extra.is_some())) {
-        cv.caps(c3, top, "Model Weekly", 14.0, Some([137, 155, 179]), 1.0, false);
-    }
     for (i, name) in AI_NAMES.iter().enumerate() {
         if ![ai.claude, ai.codex, ai.antigravity][i] {
             continue; // turned off in the settings
@@ -142,16 +137,21 @@ pub(super) fn draw_ai(cv: &mut Canvas, st: &State, x: f32, top: f32) {
             cv.text(x + 16.0, y + 39.0, &text, ko(15.0, false), [137, 155, 179]);
         }
         let cells = match u {
-            Some(u) => [(u.session, u.session_reset, None), (u.weekly, u.weekly_reset, u.weekly_extra)],
-            None => [(None, None, None), (None, None, None)],
-        };
-        // Antigravity's Claude/GPT group: a smaller line under the Gemini bars, the reset times move down
-        let alt = match u.filter(|_| *name == "Antigravity") {
-            Some(u) => [(u.alt_session, u.alt_session_reset), (u.alt_weekly, u.alt_weekly_reset)],
+            Some(u) => [(u.session, u.session_reset), (u.weekly, u.weekly_reset)],
             None => [(None, None), (None, None)],
         };
-        let reset_y = if alt.iter().any(|(pct, _)| pct.is_some()) { y + 104.0 } else { y + 85.0 };
-        for ((cx, (pct, reset, extra)), (alt_pct, alt_reset)) in [c1, c2].into_iter().zip(cells).zip(alt) {
+        // Antigravity's Argon weekly_extra is still parsed, but has no display slot.
+        let secondary = match u {
+            Some(u) if *name == "Claude" => [None, u.weekly_extra.map(|used| (used, None, "Fable", used >= 100.0))],
+            Some(u) if *name == "Antigravity" => [
+                u.alt_session.map(|used| (used, u.alt_session_reset, "Claude·GPT", false)),
+                u.alt_weekly.map(|used| (used, u.alt_weekly_reset, "Claude·GPT", false)),
+            ],
+            _ => [None, None],
+        };
+        let has_secondary = secondary.iter().any(Option::is_some);
+        let reset_y = if has_secondary { y + 90.0 } else { y + 85.0 };
+        for ((cx, (pct, reset)), secondary) in [c1, c2].into_iter().zip(cells).zip(secondary) {
             let refilled = reset.is_some_and(|r| r <= epoch_now());
             let pct = pct.map(|used| if refilled { 0.0 } else { used });
             if let Some(used) = pct {
@@ -161,36 +161,41 @@ pub(super) fn draw_ai(cv: &mut Canvas, st: &State, x: f32, top: f32) {
                 cv.text(cx, y + 4.0, "--", f_val, [100, 132, 118]);
             }
             remaining_bar(cv, cx, y + 46.0, width, 9.0, pct.unwrap_or(100.0), color, false);
-            if let Some(used) = extra {
-                let label = if *name == "Claude" { "Fable" } else { "Argon" };
-                cv.text(c3, y + 4.0, &format!("{}%", shown_left(used)), f_val, if used >= 90.0 { [227, 133, 108] } else { [165, 179, 198] });
-                remaining_bar(cv, c3, y + 46.0, width, 9.0, used, color, used >= 100.0);
-                cv.text(c3, y + 63.0, label, num(18.0, Face::NumSemi), [232, 238, 246]);
-                if used >= 100.0 {
-                    let label = "LIMIT HIT";
-                    let font = ko(15.0, true);
-                    let x = c3 + cv.text_len("0%", f_val) + 9.0;
-                    let top = y + 12.0;
-                    cv.rect(x, top, x + cv.text_len(label, font) + 12.0, top + 23.0, color);
-                    cv.text(x + 6.0, top + 2.0, label, font, [19, 27, 39]);
-                }
-            }
-            if let Some(used) = alt_pct {
+            if let Some((used, alt_reset, label, exhausted)) = secondary {
                 let used = if alt_reset.is_some_and(|r| r <= epoch_now()) { 0.0 } else { used };
-                let label = "Claude·GPT";
-                let val = format!("{}%", shown_left(used));
-                let f_alt = num(21.0, Face::NumSemi);
-                let label_x = cx + cv.text_len(&val, f_alt) + 6.0;
-                let font = fit_ko(cv, label, &[15.0, 14.0, 13.0], false, cx + width - label_x);
-                cv.text(cx, y + 59.0, &val, f_alt, if used >= 90.0 { [227, 133, 108] } else { [232, 238, 246] });
-                cv.text(label_x, y + 65.0, label, font, [137, 155, 179]);
-                remaining_bar(cv, cx, y + 88.0, width, 8.0, used, mix(color, [19, 27, 39], 0.7), false);
+                draw_secondary(cv, cx, y, width, used, label, color, exhausted);
             }
             if let Some(reset) = reset {
                 draw_reset_time(cv, cx, reset_y, reset - epoch_now());
             }
         }
     }
+}
+
+/// A model/group limit under a main bar, with the same geometry for Claude and Gemini.
+fn draw_secondary(cv: &mut Canvas, x: f32, y: f32, width: f32, used: f64, label: &str, color: Rgb, exhausted: bool) {
+    let val = format!("{}%", shown_left(used));
+    let f_val = num(21.0, Face::NumSemi);
+    let label_x = x + cv.text_len(&val, f_val) + 6.0;
+    let font = fit_ko(cv, label, &[15.0, 14.0, 13.0], false, x + width - label_x);
+    cv.text(x, y + 56.0, &val, f_val, if used >= 90.0 { [227, 133, 108] } else { [232, 238, 246] });
+    if exhausted {
+        let badge = "LIMIT HIT";
+        let badge_font = ko(12.0, true);
+        let badge_w = cv.text_len(badge, badge_font) + 12.0;
+        let after_label = label_x + cv.text_len(label, font) + 6.0;
+        let badge_x = if after_label + badge_w <= x + width {
+            cv.text(label_x, y + 62.0, label, font, [137, 155, 179]);
+            after_label
+        } else {
+            label_x
+        };
+        cv.rect(badge_x, y + 59.0, badge_x + badge_w, y + 77.0, color);
+        cv.text(badge_x + 6.0, y + 61.0, badge, badge_font, [19, 27, 39]);
+    } else {
+        cv.text(label_x, y + 62.0, label, font, [137, 155, 179]);
+    }
+    remaining_bar(cv, x, y + 79.0, width, 8.0, used, mix(color, [19, 27, 39], 0.7), exhausted);
 }
 
 fn draw_reset_time(cv: &mut Canvas, mut x: f32, y: f32, seconds: f64) {

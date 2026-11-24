@@ -161,10 +161,11 @@ pub(super) fn draw_hardware(cv: &mut Canvas, st: &State, x: f32, right: f32) {
     let top = y + 22.0;
     let h = FANS_TOP - 9.0 - top; // graphs under the headings
     let (f_val, f_unit) = (num(34.0, Face::Num), num(17.0, Face::NumSemi));
+    let net_step = (right - x) * 0.28;
     cv.caps(x, y, "Network", 14.0, Some([137, 155, 179]), 2.0, false);
     for (j, (label, key, rate)) in [("Down", "net_down", hw.net_down), ("Up", "net_up", hw.net_up)].into_iter().enumerate() {
-        let nx = x + j as f32 * 150.0;
-        bg_graph(cv, nx, top, 138.0, h, &st.hist[key], 125_000.0, None); // floor 1 Mbps
+        let nx = x + j as f32 * net_step;
+        bg_graph(cv, nx, top, net_step - 12.0, h, &st.hist[key], 125_000.0, None); // floor 1 Mbps
         cv.caps(nx, y + 26.0, label, 14.0, Some([137, 155, 179]), 2.0, false);
         match rate {
             None => cv.text(nx, y + 46.0, "--", f_val, [100, 132, 118]),
@@ -178,7 +179,7 @@ pub(super) fn draw_hardware(cv: &mut Canvas, st: &State, x: f32, right: f32) {
     if hw.disks.is_empty() {
         return;
     }
-    let dx0 = x + 300.0;
+    let dx0 = x + 2.0 * net_step;
     let cw = (right - dx0) / crate::sensors::disks::MAX as f32;
     cv.caps(dx0, y, "Disk", 14.0, Some([137, 155, 179]), 2.0, false);
     for (i, (label, temp)) in hw.disks.iter().enumerate() {

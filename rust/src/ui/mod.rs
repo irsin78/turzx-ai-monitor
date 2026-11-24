@@ -76,16 +76,18 @@ fn ai_color(name: &str) -> Rgb {
     }
 }
 
-const COL_A: (f32, f32) = (30.0, 596.0);
-const COL_B: (f32, f32) = (640.0, 1184.0);
-const COL_C: (f32, f32) = (1244.0, 1888.0);
-const RULES_X: [f32; 2] = [610.0, 1214.0];
+const PANEL_A_END: f32 = 634.0;
+const PANEL_B_END: f32 = 1268.0;
+const COL_A: (f32, f32) = (30.0, PANEL_A_END - 14.0);
+const COL_B: (f32, f32) = (PANEL_A_END + 30.0, PANEL_B_END - 30.0);
+const COL_C: (f32, f32) = (PANEL_B_END + 30.0, W as f32 - 32.0);
+const RULES_X: [f32; 2] = [PANEL_A_END, PANEL_B_END];
 const TOP: f32 = 36.0;
 const BOTTOM: f32 = 452.0;
 
 /// Pitch of the CPU / memory / GPU / VRAM rows (leaves room for the network and disk row).
 const HW_ROW: f32 = 62.0;
-pub const GRAPH_W: f32 = 250.0;
+pub const GRAPH_W: f32 = 280.0;
 const GRAPH_H: f32 = 47.0;
 const GRAPH_STEP: f32 = 2.0;
 pub const HIST_LEN: usize = (GRAPH_W / GRAPH_STEP) as usize + 1;
@@ -96,7 +98,8 @@ fn mix(c: Rgb, bg: Rgb, a: f32) -> Rgb {
 }
 
 const AI_C1: f32 = 206.0;
-const AI_C2: f32 = 354.0;
+const AI_BAR_W: f32 = (COL_C.1 - COL_C.0 - AI_C1 - 16.0) / 2.0;
+const AI_C2: f32 = AI_C1 + AI_BAR_W + 16.0;
 const AI_TOP: f32 = TOP;
 const AI_ROW: f32 = 126.0;
 
@@ -104,9 +107,9 @@ const AI_ROW: f32 = 126.0;
 
 pub fn render(st: &State, now: DateTime<Local>) -> Canvas {
     let mut cv = Canvas::background();
-    cv.rect(0.0, 0.0, 610.0, H as f32, [17, 25, 36]);
-    cv.rect(610.0, 0.0, 1214.0, H as f32, [13, 20, 30]);
-    cv.rect(1214.0, 0.0, W as f32, H as f32, [19, 27, 39]);
+    cv.rect(0.0, 0.0, PANEL_A_END, H as f32, [17, 25, 36]);
+    cv.rect(PANEL_A_END, 0.0, PANEL_B_END, H as f32, [13, 20, 30]);
+    cv.rect(PANEL_B_END, 0.0, W as f32, H as f32, [19, 27, 39]);
     let (ax, ar) = COL_A;
     let cal_x = ar - 210.0;
     draw_clock(&mut cv, &now, ax, cal_x - 24.0);

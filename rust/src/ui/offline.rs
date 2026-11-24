@@ -10,7 +10,7 @@ use tiny_skia::{GradientStop, LinearGradient, PixmapPaint, Point, Rect, SpreadMo
 use super::*;
 
 /// Width of the date/calendar panel; the movies take the rest.
-const LEFT: u32 = 610;
+const LEFT: u32 = PANEL_A_END as u32;
 const RIGHT_W: u32 = W - LEFT;
 pub const SLIDE_S: f32 = 6.0;
 const FADE_S: f32 = 0.6;

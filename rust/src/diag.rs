@@ -46,7 +46,7 @@ pub fn fake_state() -> state::State {
     st.ai.insert("Claude", ai::Usage { weekly_extra: Some(72.0), ..u(12.0, 8000.0, 45.0, 300000.0, serde_json::json!({"rateLimitTier": "default_claude_max_20x"})) });
     st.ai.insert("Codex", ai::Usage { coupons: 3, ..u(3.0, 17000.0, 37.0, 270000.0, serde_json::json!({"plan_type": "pro"})) });
     st.ai.insert("Antigravity", ai::Usage {
-        weekly_extra: Some(10.0),
+        weekly_extra: None,
         alt_session: Some(1.0),
         alt_session_reset: Some(now + 9000.0),
         alt_weekly: Some(12.0),
