@@ -310,70 +310,96 @@ pub struct ClaudeCli;
 
 impl ClaudeCli {
     pub fn fetch(&self, timeout: Duration) -> Result<Usage> {
-        use std::os::windows::process::CommandExt;
-        use std::process::{Command, Stdio};
-
-        let work = local_appdata().join(r"TurzxDashboard\claude-probe");
-        std::fs::create_dir_all(&work)?;
         let argv = claude_argv();
-        let mut cmd = Command::new(&argv[0]);
-        cmd.args(&argv[1..]).args(["-p", "/usage"])
-            .current_dir(work)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        for (key, _) in std::env::vars_os() {
-            let name = key.to_string_lossy().to_ascii_uppercase();
-            if name.starts_with("CLAUDE") || name.starts_with("ANTHROPIC") {
-                cmd.env_remove(key);
-            }
-        }
-
-        let mut child = cmd.spawn().context("start Claude /usage")?;
-        let stdout = child.stdout.take().expect("piped stdout");
-        let stderr = child.stderr.take().expect("piped stderr");
-        fn read_pipe(pipe: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>> {
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let mut output = Vec::new();
-                let result = pipe.take(1024 * 1024).read_to_end(&mut output).map(|_| output);
-                let _ = tx.send(result);
-            });
-            rx
-        }
-        let (stdout, stderr) = (read_pipe(stdout), read_pipe(stderr));
-        let deadline = Instant::now() + timeout;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-                result => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    result.context("wait for Claude /usage")?;
-                    bail!("Claude /usage timed out");
-                }
-            }
-        };
-        let remaining = || deadline.saturating_duration_since(Instant::now());
-        let stdout = stdout.recv_timeout(remaining()).context("read Claude /usage stdout")??;
-        let stderr = stderr.recv_timeout(remaining()).context("read Claude /usage stderr")??;
+        let output = run_claude(&argv, &["-p", "/usage"], timeout)?;
         let signed_out = |bytes: &[u8]| {
             let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
             ["api usage billing", "login method", "run /login", "not logged in"]
                 .iter().any(|marker| text.contains(marker))
         };
-        let mut usage = parse_usage_screen(&String::from_utf8_lossy(&stdout), chrono::Utc::now());
-        if !status.success() || (usage.session.is_none() && usage.weekly.is_none() && usage.weekly_extra.is_none()) {
-            if signed_out(&stdout) || signed_out(&stderr) {
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut usage = parse_usage_screen(&text, chrono::Utc::now());
+        let no_limits = usage.session.is_none() && usage.weekly.is_none() && usage.weekly_extra.is_none();
+        if !output.status.success() || no_limits {
+            if signed_out(&output.stdout) || signed_out(&output.stderr) {
                 return Err(SignedOut.into());
             }
-            bail!("Claude /usage returned no subscription limits ({status})");
+            if no_limits && run_claude(&argv, &["auth", "status"], Duration::from_secs(10))
+                .ok().and_then(|auth| parse_claude_auth_status(&auth.stdout)) == Some(false)
+            {
+                return Err(SignedOut.into());
+            }
+            let hint = if no_limits && claude_cost_summary_only(&text) { " (printed only a cost summary)" } else { "" };
+            bail!("Claude /usage returned no subscription limits ({}){hint}", output.status);
         }
         usage.plan = claude_plan();
         Ok(usage)
     }
+}
+
+/// Only the login flag is used; auth status may also contain private account fields.
+fn parse_claude_auth_status(output: &[u8]) -> Option<bool> {
+    serde_json::from_slice::<Value>(output).ok()?.get("loggedIn")?.as_bool()
+}
+
+fn claude_cost_summary_only(text: &str) -> bool {
+    let labels = ["Estimated cost:", "Total duration (API):", "Total duration (wall):", "Total code changes:", "Usage:"];
+    text.lines().any(|line| line.trim().starts_with(labels[0]))
+        && text.lines().map(str::trim).filter(|line| !line.is_empty())
+            .all(|line| labels.iter().any(|label| line.starts_with(label)))
+}
+
+fn run_claude(argv: &[std::ffi::OsString], args: &[&str], timeout: Duration) -> Result<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let work = local_appdata().join(r"TurzxDashboard\claude-probe");
+    std::fs::create_dir_all(&work)?;
+    let label = format!("Claude {}", args.join(" "));
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]).args(args)
+        .current_dir(work)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    for (key, _) in std::env::vars_os() {
+        let name = key.to_string_lossy().to_ascii_uppercase();
+        if name.starts_with("CLAUDE") || name.starts_with("ANTHROPIC") {
+            cmd.env_remove(key);
+        }
+    }
+
+    let mut child = cmd.spawn().with_context(|| format!("start {label}"))?;
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
+    fn read_pipe(pipe: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut output = Vec::new();
+            let result = pipe.take(1024 * 1024).read_to_end(&mut output).map(|_| output);
+            let _ = tx.send(result);
+        });
+        rx
+    }
+    let (stdout, stderr) = (read_pipe(stdout), read_pipe(stderr));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            result => {
+                let _ = child.kill();
+                let _ = child.wait();
+                result.with_context(|| format!("wait for {label}"))?;
+                bail!("{label} timed out");
+            }
+        }
+    };
+    let remaining = || deadline.saturating_duration_since(Instant::now());
+    let stdout = stdout.recv_timeout(remaining()).with_context(|| format!("read {label} stdout"))??;
+    let stderr = stderr.recv_timeout(remaining()).with_context(|| format!("read {label} stderr"))??;
+    Ok(std::process::Output { status, stdout, stderr })
 }
 
 pub fn codex() -> Result<Usage> {
@@ -838,6 +864,29 @@ mod tests {
         let fable_only = parse_usage_screen("Current week (Fable)\n  72% used", now);
         assert_eq!(fable_only.weekly, None);
         assert_eq!(fable_only.weekly_extra, Some(72.0));
+    }
+
+    #[test]
+    fn claude_cost_summary_has_no_limits() {
+        let text = "Estimated cost:        $0.0000\n\
+                    Total duration (API):  0s\n\
+                    Total duration (wall): 0s\n\
+                    Total code changes:    0 lines added, 0 lines removed\n\
+                    Usage:                 0 input, 0 output, 0 cache read, 0 cache write\n";
+        let usage = parse_usage_screen(text, chrono::Utc::now());
+        assert_eq!((usage.session, usage.weekly, usage.weekly_extra), (None, None, None));
+        assert!(claude_cost_summary_only(text));
+        assert!(!claude_cost_summary_only(""));
+        assert!(!claude_cost_summary_only(&format!("{text}Current session: 12% used\n")));
+    }
+
+    #[test]
+    fn parses_claude_auth_status_login_flag() {
+        assert_eq!(parse_claude_auth_status(br#"{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}"#), Some(false));
+        assert_eq!(parse_claude_auth_status(br#"{"loggedIn":true,"authMethod":"claude.ai"}"#), Some(true));
+        for unknown in [b"not JSON".as_slice(), br#"{"authMethod":"none"}"#, br#"{"loggedIn":"false"}"#, br#"{"loggedIn":null}"#] {
+            assert_eq!(parse_claude_auth_status(unknown), None);
+        }
     }
 
     #[test]
