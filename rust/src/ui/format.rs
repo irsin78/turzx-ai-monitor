@@ -43,6 +43,17 @@ pub(super) fn fmt_rate(bytes_per_s: f64) -> (String, &'static str) {
     (format!("{bits:.0}"), "bps")
 }
 
+/// Disk throughput uses decimal bytes/s rather than network bits/s.
+pub(super) fn fmt_disk_rate(bytes: f64) -> (String, &'static str) {
+    for (unit, scale) in [("GB/s", 1e9), ("MB/s", 1e6), ("KB/s", 1e3)] {
+        if bytes >= scale {
+            let v = bytes / scale;
+            return (if v < 10.0 { format!("{v:.2}") } else if v < 100.0 { format!("{v:.1}") } else { format!("{v:.0}") }, unit);
+        }
+    }
+    (format!("{bytes:.0}"), "B/s")
+}
+
 pub(super) fn thousands(v: f64) -> String {
     let s = format!("{:.0}", v);
     let mut out = String::new();

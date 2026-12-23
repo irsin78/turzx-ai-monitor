@@ -39,8 +39,8 @@ impl AiErr {
     }
 }
 
-pub const HIST_KEYS: [&str; 15] = [
-    "cpu", "ram", "gpu", "vram", "net_down", "net_up", "fan_radiator", "fan_pump", "fan_gpu",
+pub const HIST_KEYS: [&str; 17] = [
+    "cpu", "ram", "gpu", "vram", "net_down", "net_up", "disk_read", "disk_write", "fan_radiator", "fan_pump", "fan_gpu",
     "cpu_temp", "ram_temp", "gpu_temp", "vram_temp", "disk0", "disk1",
 ];
 
@@ -74,6 +74,7 @@ impl State {
         let values = [
             ("cpu", hw.cpu), ("ram", pct(hw.ram_used, hw.ram_total)), ("gpu", hw.gpu),
             ("vram", pct(hw.vram_used, hw.vram_total)), ("net_down", hw.net_down), ("net_up", hw.net_up),
+            ("disk_read", hw.disk_read), ("disk_write", hw.disk_write),
             ("fan_radiator", hw.fan_radiator), ("fan_pump", hw.fan_pump), ("fan_gpu", hw.fan_gpu),
             ("cpu_temp", hw.cpu_temp), ("ram_temp", hw.ram_temp), ("gpu_temp", hw.gpu_temp),
             ("vram_temp", hw.vram_temp),

@@ -8,6 +8,7 @@ use nvml_wrapper::Nvml;
 use sysinfo::{Networks, System};
 
 pub mod disks;
+mod disk_rates;
 mod nvapi;
 pub mod pawnio;
 
@@ -33,6 +34,8 @@ pub struct Hardware {
     pub fan_gpu: Option<f64>,
     pub net_down: Option<f64>, // bytes/s
     pub net_up: Option<f64>,
+    pub disk_read: Option<f64>, // bytes/s, all physical disks
+    pub disk_write: Option<f64>,
     /// disk temperatures (°C) with their label ("Disk 0"), up to `disks::MAX`
     pub disks: Vec<(String, Option<f64>)>,
 }
@@ -57,6 +60,7 @@ pub struct HardwareReader {
     ram_next: Instant,
     disks: Vec<disks::Disk>,
     disk_temps: Vec<Option<f64>>,
+    disk_rates: Option<disk_rates::DiskReader>,
     energy_prev: Option<(u32, Instant)>,
 }
 
@@ -91,6 +95,7 @@ impl HardwareReader {
             ram_next: Instant::now(),
             disks: disks::pick(),
             disk_temps: Vec::new(),
+            disk_rates: disk_rates::DiskReader::new().map_err(|e| log::warn!("PDH disk throughput unavailable: {e}")).ok(),
             energy_prev: None,
         }
     }
@@ -130,6 +135,9 @@ impl HardwareReader {
             ..Default::default()
         };
         (hw.net_down, hw.net_up) = self.net_rates();
+        if let Some(reader) = &mut self.disk_rates {
+            (hw.disk_read, hw.disk_write) = reader.rates();
+        }
 
         if let Some(dev) = self.nvml.as_ref().and_then(|n| n.device_by_index(0).ok()) {
             hw.gpu = dev.utilization_rates().ok().map(|u| u.gpu as f64);

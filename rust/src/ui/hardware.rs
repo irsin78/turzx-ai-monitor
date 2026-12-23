@@ -155,33 +155,33 @@ pub(super) fn draw_hardware(cv: &mut Canvas, st: &State, x: f32, right: f32) {
         }
     }
 
-    // bottom row: small headings, then network speeds and disk temperatures under them
+    // Bottom row: network and disk throughput, then disk temperatures.
     let y = TOP + 4.0 * HW_ROW + 6.0;
     cv.line(&[(x, y - 10.0), (right, y - 10.0)], 1.0, [45, 58, 77]);
     let top = y + 22.0;
     let h = FANS_TOP - 9.0 - top; // graphs under the headings
-    let (f_val, f_unit) = (num(34.0, Face::Num), num(17.0, Face::NumSemi));
-    let net_step = (right - x) * 0.28;
+    let (f_val, f_unit) = (num(23.0, Face::Num), num(12.0, Face::NumSemi));
+    let rate_step = 100.0;
     cv.caps(x, y, "Network", 14.0, Some([137, 155, 179]), 2.0, false);
-    for (j, (label, key, rate)) in [("Down", "net_down", hw.net_down), ("Up", "net_up", hw.net_up)].into_iter().enumerate() {
-        let nx = x + j as f32 * net_step;
-        bg_graph(cv, nx, top, net_step - 12.0, h, &st.hist[key], 125_000.0, None); // floor 1 Mbps
+    cv.caps(x + 2.0 * rate_step, y, "Disk", 14.0, Some([137, 155, 179]), 2.0, false);
+    for (j, (label, key, rate, disk)) in [
+        ("Down", "net_down", hw.net_down, false), ("Up", "net_up", hw.net_up, false),
+        ("Read", "disk_read", hw.disk_read, true), ("Write", "disk_write", hw.disk_write, true),
+    ].into_iter().enumerate() {
+        let nx = x + j as f32 * rate_step;
+        bg_graph(cv, nx, top, rate_step - 8.0, h, &st.hist[key], if disk { 10_000_000.0 } else { 125_000.0 }, None);
         cv.caps(nx, y + 26.0, label, 14.0, Some([137, 155, 179]), 2.0, false);
         match rate {
-            None => cv.text(nx, y + 46.0, "--", f_val, [100, 132, 118]),
+            None => cv.text(nx, y + 48.0, "--", f_val, [100, 132, 118]),
             Some(rate) => {
-                let (val, unit) = fmt_rate(rate);
-                cv.text(nx, y + 46.0, &val, f_val, [232, 238, 246]);
-                cv.text(nx + cv.text_len(&val, f_val) + 5.0, y + 60.0, unit, f_unit, [137, 155, 179]);
+                let (val, unit) = if disk { fmt_disk_rate(rate) } else { fmt_rate(rate) };
+                cv.text(nx, y + 48.0, &val, f_val, [232, 238, 246]);
+                cv.text(nx + cv.text_len(&val, f_val) + 3.0, y + 57.0, unit, f_unit, [137, 155, 179]);
             }
         }
     }
-    if hw.disks.is_empty() {
-        return;
-    }
-    let dx0 = x + 2.0 * net_step;
+    let dx0 = x + 4.0 * rate_step;
     let cw = (right - dx0) / crate::sensors::disks::MAX as f32;
-    cv.caps(dx0, y, "Disk", 14.0, Some([137, 155, 179]), 2.0, false);
     for (i, (label, temp)) in hw.disks.iter().enumerate() {
         let dx = dx0 + i as f32 * cw;
         bg_graph(cv, dx, top, cw - 12.0, h, &st.hist[["disk0", "disk1"][i.min(1)]], 0.0, Some(10.0));

@@ -418,7 +418,7 @@ pub fn codex() -> Result<Usage> {
         return Err(HttpStatus(r.status).into());
     }
     let rl = &r.body["rate_limit"];
-    let (p, s) = (&rl["primary_window"], &rl["secondary_window"]);
+    let (p, s) = codex_windows(rl);
     Ok(Usage {
         session: p["used_percent"].as_f64(),
         session_reset: p["reset_at"].as_f64(),
@@ -429,6 +429,51 @@ pub fn codex() -> Result<Usage> {
         coupons: r.body["rate_limit_reset_credits"]["available_count"].as_u64().unwrap_or(0),
         ..Default::default()
     })
+}
+
+/// Prefer explicit durations; older responses without them keep positional semantics.
+fn codex_windows(rl: &Value) -> (&Value, &Value) {
+    let mut session = &Value::Null;
+    let mut weekly = &Value::Null;
+    for (index, key) in ["primary_window", "secondary_window"].into_iter().enumerate() {
+        let window = &rl[key];
+        match window.get("limit_window_seconds") {
+            Some(duration) if duration.as_u64() == Some(18_000) => session = window,
+            Some(duration) if duration.as_u64() == Some(604_800) => weekly = window,
+            None if index == 0 && session.is_null() => session = window,
+            None if index == 1 && weekly.is_null() => weekly = window,
+            _ => {}
+        }
+    }
+    (session, weekly)
+}
+
+#[test]
+fn parses_codex_windows_by_duration_then_legacy_position() {
+    let weekly = json!({"limit_window_seconds": 604800, "used_percent": 42, "reset_at": 1234});
+    let session = json!({"limit_window_seconds": 18000, "used_percent": 17, "reset_at": 5678});
+    let only = json!({"primary_window": weekly});
+    let (p, s) = codex_windows(&only);
+    assert!(p["used_percent"].as_f64().is_none());
+    assert!(p["reset_at"].as_f64().is_none());
+    assert_eq!(s, &weekly);
+    let secondary_only = json!({"secondary_window": weekly});
+    assert_eq!(codex_windows(&secondary_only), (&Value::Null, &weekly));
+    // Optional usage fields survive the same serde round-trip used by the cache.
+    let usage = Usage {
+        session: p["used_percent"].as_f64(), session_reset: p["reset_at"].as_f64(),
+        weekly: s["used_percent"].as_f64(), weekly_reset: s["reset_at"].as_f64(),
+        ..Default::default()
+    };
+    let cached: Usage = serde_json::from_value(serde_json::to_value(&usage).unwrap()).unwrap();
+    assert_eq!((cached.session, cached.session_reset), (None, None));
+    assert_eq!((cached.weekly, cached.weekly_reset), (Some(42.0), Some(1234.0)));
+    let swapped = json!({"primary_window": weekly, "secondary_window": session});
+    assert_eq!(codex_windows(&swapped), (&session, &weekly));
+    let legacy = json!({"primary_window": {"used_percent": 12}, "secondary_window": {"used_percent": 34}});
+    assert_eq!(codex_windows(&legacy), (&legacy["primary_window"], &legacy["secondary_window"]));
+    let unknown = json!({"primary_window": {"limit_window_seconds": 3600, "used_percent": 99}});
+    assert_eq!(codex_windows(&unknown), (&Value::Null, &Value::Null));
 }
 
 // --- Antigravity ----------------------------------------------------------------
