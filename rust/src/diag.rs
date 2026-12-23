@@ -9,7 +9,7 @@ use crate::sensors::{self as hw};
 use crate::sources::{ai, weather};
 use crate::{mascot, state, ui};
 
-pub const COMMANDS: &str = "usb | sensors | weather | weather-met | api-cost | claude-cli | layout | offline-preview | standby | mascots | jpeg-check | profile | fps-test | test-pattern | sd | sd-put | sd-play | sd-stop | sd-ls | sd-show | boot | encode-test | offline | sd-rm | decode-test | agent-status | agy-raw";
+pub const COMMANDS: &str = "notify | usb | sensors | weather | weather-met | api-cost | claude-cli | layout | offline-preview | standby | mascots | jpeg-check | profile | fps-test | test-pattern | sd | sd-put | sd-play | sd-stop | sd-ls | sd-show | boot | encode-test | offline | sd-rm | decode-test | agent-status | agy-raw";
 
 /// Four vertical quarter bands (red, green, blue, white).
 fn test_bands() -> Vec<u8> {
@@ -95,6 +95,7 @@ pub fn fake_state() -> state::State {
 
 pub fn run(cmd: &str) -> Result<()> {
     match cmd {
+        "notify" => crate::notify::diagnostic()?,
         "sensors" => {
             let mut r = hw::HardwareReader::new();
             for _ in 0..3 {

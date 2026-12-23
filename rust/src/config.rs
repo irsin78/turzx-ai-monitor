@@ -34,6 +34,7 @@ pub struct Config {
     pub boot: Boot,
     pub api_cost: ApiCost,
     pub debug: Debug,
+    pub notify: Notify,
 }
 
 /// What the panel shows while the PC is off.
@@ -155,6 +156,16 @@ pub struct Fans {
     pub labels: Vec<String>,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Notify {
+    pub panel: bool,
+}
+
+impl Default for Notify {
+    fn default() -> Self { Self { panel: true } }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
@@ -174,6 +185,7 @@ impl Default for Config {
             boot: Boot::default(),
             api_cost: ApiCost::default(),
             debug: Debug::default(),
+            notify: Notify::default(),
         }
     }
 }
@@ -285,6 +297,10 @@ rotation = {rotation}
 # Loopback port for the Claude Code / Codex / Antigravity status bubbles (`turzx-dashboard hooks install`)
 agent_status_port = {agent_status_port}
 
+[notify]
+# Windows notifications for panel disconnects and slow USB connections
+panel = {notify_panel}
+
 [location]
 # Weather and air quality for this city (looked up by name), or set latitude/longitude
 city = "{city}"
@@ -343,6 +359,7 @@ images = "{boot_images}"
 subscription = "{cost_sub}"
 key_file = "{cost_key}"
 "#,
+        notify_panel = c.notify.panel,
         lang = c.language,
         clock = c.clock,
         temp = c.temperature,

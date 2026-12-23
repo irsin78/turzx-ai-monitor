@@ -110,6 +110,7 @@ fn update(text: &str, old: &Config, new: &Config) -> Result<String> {
     change!(&["rotation"], old.rotation, new.rotation);
     change!(&["location", "city"], &old.location.city, &new.location.city);
     change!(&["air_quality", "scale"], &old.air_quality.scale, &new.air_quality.scale);
+    change!(&["notify", "panel"], old.notify.panel, new.notify.panel);
     change!(&["ai", "claude"], old.ai.claude, new.ai.claude);
     change!(&["ai", "codex"], old.ai.codex, new.ai.codex);
     change!(&["ai", "antigravity"], old.ai.antigravity, new.ai.antigravity);
@@ -207,6 +208,19 @@ mod tests {
     }
 
     #[test]
+    fn panel_notifications_default_on_and_can_be_disabled_in_older_files() {
+        for input in ["# older config\n", "[notify]\n", "[notify]\npanel = true\n"] {
+            let old: Config = toml::from_str(input).unwrap();
+            assert!(old.notify.panel);
+            let mut new = old.clone();
+            new.notify.panel = false;
+            let output = update(input, &old, &new).unwrap();
+            let actual: Config = toml::from_str(&output).unwrap();
+            assert!(!actual.notify.panel);
+        }
+    }
+
+    #[test]
     fn all_controls_round_trip_and_leave_advanced_keys_intact() {
         let text = config::template(&Config::default());
         let old: Config = toml::from_str(&text).unwrap();
@@ -220,6 +234,7 @@ mod tests {
         new.ai.claude = false;
         new.ai.codex = false;
         new.ai.antigravity = false;
+        new.notify.panel = false;
         let output = update(&text, &old, &new).unwrap();
         let actual: Config = toml::from_str(&output).unwrap();
         assert_eq!(toml::to_string(&actual).unwrap(), toml::to_string(&new).unwrap());

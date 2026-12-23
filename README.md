@@ -42,6 +42,7 @@ When Windows shuts down, the panel switches to a standby screen and keeps it unt
 - **Your own start-up picture**: put pictures in a folder and the panel shows one of them, picked
   at random, when it powers on instead of the TURZX logo (see `[boot]` below).
 - **Mounted upside down?** `rotation = 180` turns the picture around.
+- **Panel alerts** — Windows notifications for disconnects, prolonged outages and slow USB connections.
 
 ## Requirements
 
@@ -79,6 +80,8 @@ turzx-dashboard run                     # run without installing
 Uninstall from *Settings → Apps → TURZX AI Monitor* or with `turzx-dashboard uninstall`.
 
 ## Settings
+
+Panel connection notifications are on by default. Toggle **Panel connection notifications** in Settings, or set `[notify]` → `panel = false` in config.toml. `diag notify` shows sample notifications without accessing the panel.
 
 Start menu → *TURZX AI Monitor settings* opens a small window for the common settings. Everything
 else is in `%APPDATA%\TurzxDashboard\config.toml` (*Edit file…* in that window). Save either and

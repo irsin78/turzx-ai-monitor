@@ -9,6 +9,7 @@ mod hooks;
 mod i18n;
 mod install;
 mod logging;
+mod notify;
 mod offline;
 #[cfg(mascots)]
 mod mascot {

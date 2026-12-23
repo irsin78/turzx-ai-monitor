@@ -55,6 +55,9 @@ fn backoff(attempts: u32) -> Duration {
 
 /// Render and send a frame every second; reconnect quickly when the panel drops out.
 pub fn run(ai_enabled: bool) -> ! {
+    let worker_started = Instant::now();
+    let notifications = if crate::config::get().notify.panel { crate::notify::Notifications::start() } else { None };
+    let mut health = crate::notify::Health::default();
     let st: Shared = Arc::new(Mutex::new(State::new()));
     start_collectors(&st, ai_enabled);
     crate::agent_status::listen(&st, crate::config::get().agent_status_port);
@@ -102,9 +105,15 @@ pub fn run(ai_enabled: bool) -> ! {
         if let Some(i) = intended.take() {
             perf.tick(t, i);
         }
+        if let Some(event) = health.update(worker_started.elapsed(), crate::notify::Input::Tick) {
+            if let Some(n) = &notifications { n.send(event); }
+        }
         if panel.is_none() {
             match lcd::Lcd::open() {
                 Ok(p) => {
+                    if let Some(event) = health.update(worker_started.elapsed(), crate::notify::Input::Connected(&p.speed)) {
+                        if let Some(n) = &notifications { n.send(event); }
+                    }
                     match lost.take() {
                         Some((since, _)) => log::info!(
                             "LCD reconnected after {:.1}s ({} attempts), firmware {}, USB {} speed",
@@ -210,6 +219,9 @@ pub fn run(ai_enabled: bool) -> ! {
                         next_tick.saturating_duration_since(t)
                     }
                     Err(e) => {
+                        if let Some(event) = health.update(worker_started.elapsed(), crate::notify::Input::Lost) {
+                            if let Some(n) = &notifications { n.send(event); }
+                        }
                         log::warn!("LCD lost: {e:#}");
                         panel = None; // drop the handle before reopening
                         lost = Some((Instant::now(), format!("{e:#}")));
@@ -242,4 +254,12 @@ pub fn run(ai_enabled: bool) -> ! {
             end_session(panel.as_mut(), ack);
         }
     }
+}
+
+/// Checked on the notification thread as well, so queued messages cannot outlive a worker.
+pub(crate) fn notifications_stopping() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    session::QUERY_END.load(Relaxed) || supervisor::ENDING.load(Relaxed)
+        || supervisor::PARENT_GONE.load(Relaxed) || crate::config::RESTART.load(Relaxed)
+        || supervisor::quit_file().exists()
 }

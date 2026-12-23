@@ -23,7 +23,7 @@ use document::Document;
 
 const CLASS: PCWSTR = w!("TurzxDashboardSettings");
 const WIDTH: i32 = 520;
-const HEIGHT: i32 = 476;
+const HEIGHT: i32 = 491;
 const LANGUAGE: usize = 100;
 const CLOCK: usize = 101;
 const TEMPERATURE: usize = 102;
@@ -34,6 +34,7 @@ const CLAUDE: usize = 106;
 const CODEX: usize = 107;
 const ANTIGRAVITY: usize = 108;
 const TMDB: usize = 109;
+const PANEL_NOTIFY: usize = 110;
 const SAVE: usize = 1;
 const CANCEL: usize = 2;
 const EDIT: usize = 3;
@@ -302,6 +303,8 @@ impl Window {
                 SendMessageW(b, BM_SETCHECK, Some(WPARAM(usize::from(checked))), None);
             }
         }
+        let b = self.add(hwnd, w!("BUTTON"), self.text("Panel connection notifications", "패널 연결 알림"), PANEL_NOTIFY, [204, 369, 292, 24], WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32, false)?;
+        unsafe { SendMessageW(b, BM_SETCHECK, Some(WPARAM(usize::from(c.notify.panel))), None); }
         let notice = if c.location.latitude.is_some() && c.location.longitude.is_some() {
             self.text("The coordinates in the file are used instead of the city; change them with Edit file.", "파일에 적힌 좌표가 도시보다 우선합니다. 좌표는 파일 편집에서 바꾸세요.")
         } else {
@@ -313,10 +316,10 @@ impl Window {
         unsafe {
             SendMessageW(key, EM_SETLIMITTEXT, Some(WPARAM(400)), None);
         }
-        self.add(hwnd, w!("STATIC"), notice, 0, [24, 382, 472, 40], 0, false)?;
-        self.add(hwnd, w!("BUTTON"), self.text("Edit file…", "파일 편집…"), EDIT, [24, 432, 126, 30], WS_TABSTOP.0 | BS_PUSHBUTTON as u32, false)?;
-        self.add(hwnd, w!("BUTTON"), self.text("Save", "저장"), SAVE, [298, 432, 94, 30], WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, false)?;
-        self.add(hwnd, w!("BUTTON"), self.text("Cancel", "취소"), CANCEL, [402, 432, 94, 30], WS_TABSTOP.0 | BS_PUSHBUTTON as u32, false)?;
+        self.add(hwnd, w!("STATIC"), notice, 0, [24, 397, 472, 40], 0, false)?;
+        self.add(hwnd, w!("BUTTON"), self.text("Edit file…", "파일 편집…"), EDIT, [24, 447, 126, 30], WS_TABSTOP.0 | BS_PUSHBUTTON as u32, false)?;
+        self.add(hwnd, w!("BUTTON"), self.text("Save", "저장"), SAVE, [298, 447, 94, 30], WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32, false)?;
+        self.add(hwnd, w!("BUTTON"), self.text("Cancel", "취소"), CANCEL, [402, 447, 94, 30], WS_TABSTOP.0 | BS_PUSHBUTTON as u32, false)?;
         Ok(())
     }
 
@@ -366,6 +369,7 @@ impl Window {
         c.location.city = String::from_utf16_lossy(&city[..len as usize]).trim().into();
         c.air_quality.scale = ["auto", "kr", "us"][self.selection(AIR)?].into();
         let checked = |id| unsafe { SendMessageW(self.control(id), BM_GETCHECK, None, None).0 != 0 };
+        c.notify.panel = checked(PANEL_NOTIFY);
         c.ai.claude = checked(CLAUDE);
         c.ai.codex = checked(CODEX);
         c.ai.antigravity = checked(ANTIGRAVITY);

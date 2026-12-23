@@ -33,6 +33,7 @@ Windows가 종료되면 패널에 대기 화면을 띄우고, 다음에 켤 때�
 - **나만의 부팅 화면**: 폴더에 그림을 넣어 두면 패널이 켜질 때 TURZX 로고 대신 그중 하나를 무작위로
   보여 줍니다(`[boot]`)
 - **거꾸로 달았다면** `rotation = 180`으로 화면을 뒤집습니다
+- **패널 연결 알림** — 연결 끊김·장시간 미연결·느린 USB 연결을 Windows 알림으로 알려줍니다.
 
 ## 필요 사항
 
@@ -66,6 +67,8 @@ turzx-dashboard run                     # 설치 없이 실행
 제거는 *설정 → 앱 → TURZX AI Monitor* 또는 `turzx-dashboard uninstall`로 합니다.
 
 ## 설정
+
+패널 연결 알림은 기본으로 켜져 있습니다. 설정 창의 **패널 연결 알림** 또는 config.toml의 `[notify]` → `panel = false`로 끌 수 있습니다. `diag notify`는 패널에 접근하지 않고 예제 알림을 표시합니다.
 
 시작 메뉴 → *TURZX AI Monitor settings*로 자주 쓰는 설정 창이 열립니다. 나머지는
 `%APPDATA%\TurzxDashboard\config.toml`에 있습니다(설정 창의 *파일 편집…*). 어느 쪽이든 저장하면 대시보드가
