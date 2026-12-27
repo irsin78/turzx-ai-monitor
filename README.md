@@ -42,7 +42,7 @@ When Windows shuts down, the panel switches to a standby screen and keeps it unt
 - **Your own start-up picture**: put pictures in a folder and the panel shows one of them, picked
   at random, when it powers on instead of the TURZX logo (see `[boot]` below).
 - **Mounted upside down?** `rotation = 180` turns the picture around.
-- **Panel alerts** — Windows notifications for disconnects lasting 5 seconds, repeated drops (3 or more in an hour), prolonged outages and slow USB connections. Isolated brief drops stay silent.
+- **Panel alerts** — Windows notifications for disconnects lasting 5 seconds, repeated drops (5 or more in an hour), prolonged outages and slow USB connections. Isolated brief drops stay silent.
 
 ## Requirements
 

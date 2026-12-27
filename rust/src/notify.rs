@@ -3,6 +3,11 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::time::{Duration, Instant};
 
+// Isolated days had up to 4 harmless drops/hour; storms before the 2026-12-21 disappearance had 5–10.
+const REPEATED_DROP_THRESHOLD: usize = 5;
+// Space storm notices six hours apart to avoid repeated interruptions.
+const REPEATED_NOTICE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Lost,
@@ -75,8 +80,8 @@ impl Health {
                     self.recovery = false;
                     self.pending.push_back(Event::Recovery);
                 }
-                if reconnected && self.drops.len() >= 3
-                    && self.last_repeated.is_none_or(|t| now.saturating_sub(t) >= Duration::from_secs(3600))
+                if reconnected && self.drops.len() >= REPEATED_DROP_THRESHOLD
+                    && self.last_repeated.is_none_or(|t| now.saturating_sub(t) >= REPEATED_NOTICE_INTERVAL)
                     && !self.pending.iter().any(|e| matches!(e, Event::Repeated(_))) {
                     self.pending.push_back(Event::Repeated(self.drops.len().min(u32::MAX as usize) as u32));
                 }
@@ -269,9 +274,9 @@ mod tests {
         }
     }
     #[test]
-    fn third_drop_notifies_on_reconnect_and_fourth_is_silent() {
+    fn fourth_drop_is_silent_and_fifth_notifies_once_on_reconnect() {
         let mut h = connected();
-        for (t, expected) in [(1, None), (10, None), (20, Some(Event::Repeated(3))), (30, None)] {
+        for (t, expected) in [(1, None), (10, None), (20, None), (30, None), (40, Some(Event::Repeated(5))), (50, None)] {
             assert_eq!(at(&mut h, t, Input::Lost), None);
             assert_eq!(at(&mut h, t, Input::Lost), None); // duplicate input is not a drop
             assert_eq!(at(&mut h, t + 1, Input::Connected("High")), expected);
@@ -288,21 +293,24 @@ mod tests {
         assert_eq!(h.drops.len(), 2);
     }
     #[test]
-    fn repeated_notice_can_return_after_sixty_minutes() {
+    fn repeated_notice_waits_six_hours_despite_continuing_drops() {
         let mut h = connected();
-        for t in [1, 10] {
+        for t in [1, 10, 20, 30] {
             at(&mut h, t, Input::Lost);
             assert_eq!(at(&mut h, t + 1, Input::Connected("High")), None);
         }
-        at(&mut h, 20, Input::Lost);
-        assert_eq!(at(&mut h, 21, Input::Connected("High")), Some(Event::Repeated(3)));
-        for t in [3600, 3610, 3619] {
-            at(&mut h, t, Input::Lost);
+        at(&mut h, 40, Input::Lost);
+        assert_eq!(at(&mut h, 41, Input::Connected("High")), Some(Event::Repeated(5)));
+        for t in (600..=21600).step_by(600) {
+            assert_eq!(at(&mut h, t, Input::Lost), None);
             assert_eq!(at(&mut h, t + 1, Input::Connected("High")), None);
         }
-        assert_eq!(at(&mut h, 3621, Input::Tick), None); // only reconnects trigger a new notice
-        at(&mut h, 3622, Input::Lost);
-        assert_eq!(at(&mut h, 3623, Input::Connected("High")), Some(Event::Repeated(4)));
+        assert_eq!(at(&mut h, 21639, Input::Lost), None);
+        assert_eq!(at(&mut h, 21640, Input::Connected("High")), None); // one second before six hours
+        assert_eq!(at(&mut h, 21641, Input::Tick), None); // only reconnects trigger a new notice
+        assert_eq!(at(&mut h, 21642, Input::Lost), None);
+        assert_eq!(at(&mut h, 21643, Input::Connected("High")), Some(Event::Repeated(8)));
+        assert_eq!(at(&mut h, 21644, Input::Tick), None);
     }
     #[test]
     fn long_outage_then_recovery() {
@@ -355,20 +363,20 @@ mod tests {
     #[test]
     fn recovery_then_repeated_notice_on_later_tick() {
         let mut h = connected();
-        for t in [1, 10] {
+        for t in [1, 5, 10, 15] {
             at(&mut h, t, Input::Lost);
             at(&mut h, t + 1, Input::Connected("High"));
         }
         assert_eq!(at(&mut h, 20, Input::Lost), None);
         assert_eq!(at(&mut h, 25, Input::Tick), Some(Event::Lost));
         assert_eq!(at(&mut h, 26, Input::Connected("High")), Some(Event::Recovery));
-        assert_eq!(at(&mut h, 27, Input::Tick), Some(Event::Repeated(3)));
+        assert_eq!(at(&mut h, 27, Input::Tick), Some(Event::Repeated(5)));
         assert_eq!(at(&mut h, 28, Input::Tick), None);
     }
     #[test]
     fn pending_repeated_notice_waits_for_reconnection() {
         let mut h = connected();
-        for t in [1, 10] {
+        for t in [1, 5, 10, 15] {
             at(&mut h, t, Input::Lost);
             at(&mut h, t + 1, Input::Connected("High"));
         }
@@ -377,19 +385,19 @@ mod tests {
         assert_eq!(at(&mut h, 26, Input::Connected("High")), Some(Event::Recovery));
         assert_eq!(at(&mut h, 27, Input::Lost), None);
         assert_eq!(at(&mut h, 28, Input::Tick), None);
-        assert_eq!(at(&mut h, 29, Input::Connected("High")), Some(Event::Repeated(3)));
+        assert_eq!(at(&mut h, 29, Input::Connected("High")), Some(Event::Repeated(5)));
         assert_eq!(at(&mut h, 30, Input::Tick), None);
     }
     #[test]
     fn slow_then_repeated_notice_on_later_tick() {
         let mut h = connected();
-        for t in [1, 10] {
+        for t in [1, 5, 10, 15] {
             at(&mut h, t, Input::Lost);
             at(&mut h, t + 1, Input::Connected("High"));
         }
         at(&mut h, 20, Input::Lost);
         assert_eq!(at(&mut h, 21, Input::Connected("Full")), Some(Event::Slow));
-        assert_eq!(at(&mut h, 22, Input::Tick), Some(Event::Repeated(3)));
+        assert_eq!(at(&mut h, 22, Input::Tick), Some(Event::Repeated(5)));
         assert_eq!(at(&mut h, 23, Input::Connected("High")), None);
     }
     #[test]
