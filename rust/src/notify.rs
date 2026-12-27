@@ -1,10 +1,12 @@
 //! Panel health decisions use elapsed worker time; Windows UI lives on a separate thread.
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    Lost(u32),
+    Lost,
+    Repeated(u32),
     StillGone,
     NotFound,
     Slow,
@@ -18,57 +20,82 @@ pub struct Health {
     connected: bool,
     ever_connected: bool,
     gone: Option<Duration>,
+    lost_warned: bool,
     prolonged: bool,
     startup_warned: bool,
     recovery: bool,
     last_drop: Option<Duration>,
-    drops: u32,
+    drops: VecDeque<Duration>,
+    last_repeated: Option<Duration>,
     last_slow: Option<Duration>,
+    pending: VecDeque<Event>,
 }
 
 impl Health {
     /// `now` is monotonic elapsed time since worker start, injected by the caller.
     pub fn update(&mut self, now: Duration, input: Input<'_>) -> Option<Event> {
+        while self.drops.front().is_some_and(|t| now.saturating_sub(*t) > Duration::from_secs(3600)) {
+            self.drops.pop_front();
+        }
+        // Check before reconnecting too: a delayed tick must not hide a long outage.
+        if let Some(since) = self.gone {
+            let elapsed = now.saturating_sub(since);
+            if elapsed >= Duration::from_secs(5) && !self.lost_warned {
+                self.lost_warned = true;
+                if due(self.last_drop, now) {
+                    self.last_drop = Some(now);
+                    self.recovery = true;
+                    self.pending.push_back(Event::Lost);
+                }
+            }
+            if elapsed >= Duration::from_secs(30) && !self.prolonged {
+                self.prolonged = true;
+                self.recovery = true;
+                self.pending.push_back(Event::StillGone);
+            }
+        }
         match input {
             Input::Lost if self.connected => {
                 self.connected = false;
                 self.gone = Some(now);
+                self.lost_warned = false;
                 self.prolonged = false;
-                self.drops = self.drops.saturating_add(1);
-                if due(self.last_drop, now) {
-                    self.last_drop = Some(now);
-                    return Some(Event::Lost(std::mem::take(&mut self.drops)));
-                }
+                self.drops.push_back(now);
             }
             Input::Connected(speed) => {
+                let reconnected = self.gone.is_some();
                 self.connected = true;
                 self.ever_connected = true;
                 self.gone = None;
                 self.prolonged = false;
                 if matches!(speed, "Low" | "Full") && due(self.last_slow, now) {
                     self.last_slow = Some(now);
-                    return Some(Event::Slow);
-                }
-                if matches!(speed, "High" | "Super" | "SuperPlus") && self.recovery {
+                    self.pending.push_back(Event::Slow);
+                } else if matches!(speed, "High" | "Super" | "SuperPlus") && self.recovery {
                     self.recovery = false;
-                    return Some(Event::Recovery);
+                    self.pending.push_back(Event::Recovery);
+                }
+                if reconnected && self.drops.len() >= 3
+                    && self.last_repeated.is_none_or(|t| now.saturating_sub(t) >= Duration::from_secs(3600))
+                    && !self.pending.iter().any(|e| matches!(e, Event::Repeated(_))) {
+                    self.pending.push_back(Event::Repeated(self.drops.len().min(u32::MAX as usize) as u32));
                 }
             }
             Input::Tick if !self.connected => {
-                if self.gone.is_some_and(|t| now.saturating_sub(t) >= Duration::from_secs(30)) && !self.prolonged {
-                    self.prolonged = true;
-                    self.recovery = true;
-                    return Some(Event::StillGone);
-                }
                 if !self.ever_connected && !self.startup_warned && now >= Duration::from_secs(60) {
                     self.startup_warned = true;
                     self.recovery = true;
-                    return Some(Event::NotFound);
+                    self.pending.push_back(Event::NotFound);
                 }
             }
             _ => {}
         }
-        None
+        // Outage notices precede recovery/slow, then repeated drops. Keep the rest
+        // for later updates; a repeated-drop notice waits until the panel is back.
+        let next = self.pending.iter().position(|e| self.connected || !matches!(e, Event::Repeated(_)))?;
+        let event = self.pending.remove(next)?;
+        if matches!(event, Event::Repeated(_)) { self.last_repeated = Some(now); }
+        Some(event)
     }
 }
 
@@ -119,7 +146,7 @@ impl Notifications {
 
 pub fn diagnostic() -> anyhow::Result<()> {
     let n = Notifications::start().ok_or_else(|| anyhow::anyhow!("notification thread unavailable"))?;
-    for event in [Event::Lost(1), Event::Lost(4), Event::StillGone, Event::NotFound, Event::Slow, Event::Recovery] {
+    for event in [Event::Lost, Event::Repeated(3), Event::StillGone, Event::NotFound, Event::Slow, Event::Recovery] {
         n.send(event);
     }
     n.finish();
@@ -227,32 +254,152 @@ mod tests {
     #[test]
     fn single_short_drop() {
         let mut h = connected();
-        assert_eq!(at(&mut h, 1, Input::Lost), Some(Event::Lost(1)));
+        assert_eq!(at(&mut h, 1, Input::Lost), None);
         assert_eq!(at(&mut h, 2, Input::Connected("High")), None);
         assert_eq!(at(&mut h, 60, Input::Tick), None);
     }
     #[test]
-    fn storm_counts_since_last_notice() {
-        let mut h = connected();
-        assert_eq!(at(&mut h, 1, Input::Lost), Some(Event::Lost(1)));
-        for t in [10, 20, 600] {
-            at(&mut h, t, Input::Connected("High"));
-            assert_eq!(at(&mut h, t, Input::Lost), None);
+    fn reconnect_on_either_side_of_five_seconds() {
+        for (millis, expected) in [(4999, None), (5000, Some(Event::Lost)), (5001, Some(Event::Lost))] {
+            let mut h = connected();
+            assert_eq!(at(&mut h, 1, Input::Lost), None);
+            assert_eq!(h.update(Duration::from_millis(1000 + millis), Input::Connected("High")), expected);
+            assert_eq!(at(&mut h, 7, Input::Tick), expected.map(|_| Event::Recovery));
+            assert_eq!(at(&mut h, 8, Input::Tick), None);
         }
-        at(&mut h, 601, Input::Connected("High"));
-        assert_eq!(at(&mut h, 601, Input::Lost), Some(Event::Lost(4)));
+    }
+    #[test]
+    fn third_drop_notifies_on_reconnect_and_fourth_is_silent() {
+        let mut h = connected();
+        for (t, expected) in [(1, None), (10, None), (20, Some(Event::Repeated(3))), (30, None)] {
+            assert_eq!(at(&mut h, t, Input::Lost), None);
+            assert_eq!(at(&mut h, t, Input::Lost), None); // duplicate input is not a drop
+            assert_eq!(at(&mut h, t + 1, Input::Connected("High")), expected);
+            assert_eq!(at(&mut h, t + 2, Input::Tick), None);
+        }
+    }
+    #[test]
+    fn drops_outside_the_last_hour_do_not_count() {
+        let mut h = connected();
+        for t in [1, 1802, 3603, 5404] {
+            assert_eq!(at(&mut h, t, Input::Lost), None);
+            assert_eq!(at(&mut h, t + 1, Input::Connected("High")), None);
+        }
+        assert_eq!(h.drops.len(), 2);
+    }
+    #[test]
+    fn repeated_notice_can_return_after_sixty_minutes() {
+        let mut h = connected();
+        for t in [1, 10] {
+            at(&mut h, t, Input::Lost);
+            assert_eq!(at(&mut h, t + 1, Input::Connected("High")), None);
+        }
+        at(&mut h, 20, Input::Lost);
+        assert_eq!(at(&mut h, 21, Input::Connected("High")), Some(Event::Repeated(3)));
+        for t in [3600, 3610, 3619] {
+            at(&mut h, t, Input::Lost);
+            assert_eq!(at(&mut h, t + 1, Input::Connected("High")), None);
+        }
+        assert_eq!(at(&mut h, 3621, Input::Tick), None); // only reconnects trigger a new notice
+        at(&mut h, 3622, Input::Lost);
+        assert_eq!(at(&mut h, 3623, Input::Connected("High")), Some(Event::Repeated(4)));
+    }
+    #[test]
+    fn long_outage_then_recovery() {
+        let mut h = connected();
+        assert_eq!(at(&mut h, 1, Input::Lost), None);
+        assert_eq!(at(&mut h, 5, Input::Tick), None);
+        assert_eq!(at(&mut h, 6, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 30, Input::Tick), None);
+        assert_eq!(at(&mut h, 31, Input::Tick), Some(Event::StillGone));
+        assert_eq!(at(&mut h, 40, Input::Tick), None);
+        assert_eq!(at(&mut h, 41, Input::Connected("SuperPlus")), Some(Event::Recovery));
+        assert_eq!(at(&mut h, 42, Input::Tick), None);
     }
     #[test]
     fn still_gone_even_for_suppressed_drop() {
         let mut h = connected();
         at(&mut h, 1, Input::Lost);
-        at(&mut h, 2, Input::Connected("High"));
-        assert_eq!(at(&mut h, 3, Input::Lost), None);
-        assert_eq!(at(&mut h, 32, Input::Tick), None);
-        assert_eq!(at(&mut h, 33, Input::Tick), Some(Event::StillGone));
+        assert_eq!(at(&mut h, 6, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 7, Input::Connected("High")), Some(Event::Recovery));
+        assert_eq!(at(&mut h, 10, Input::Lost), None);
+        assert_eq!(at(&mut h, 15, Input::Tick), None);
+        assert_eq!(at(&mut h, 39, Input::Tick), None);
+        assert_eq!(at(&mut h, 40, Input::Tick), Some(Event::StillGone));
         assert_eq!(at(&mut h, 100, Input::Tick), None);
         assert_eq!(at(&mut h, 101, Input::Connected("High")), Some(Event::Recovery));
         assert_eq!(at(&mut h, 102, Input::Connected("High")), None);
+    }
+    #[test]
+    fn suppressed_disconnect_without_other_notice_has_no_recovery() {
+        let mut h = connected();
+        at(&mut h, 1, Input::Lost);
+        assert_eq!(at(&mut h, 6, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 7, Input::Connected("High")), Some(Event::Recovery));
+        at(&mut h, 10, Input::Lost);
+        assert_eq!(at(&mut h, 15, Input::Tick), None);
+        assert_eq!(at(&mut h, 16, Input::Connected("High")), None);
+        assert_eq!(at(&mut h, 17, Input::Tick), None);
+    }
+    #[test]
+    fn disconnect_rate_limit_is_ten_minutes() {
+        let mut h = connected();
+        at(&mut h, 1, Input::Lost);
+        assert_eq!(at(&mut h, 6, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 7, Input::Connected("High")), Some(Event::Recovery));
+        at(&mut h, 601, Input::Lost);
+        assert_eq!(at(&mut h, 605, Input::Tick), None);
+        assert_eq!(at(&mut h, 606, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 607, Input::Tick), None);
+    }
+    #[test]
+    fn recovery_then_repeated_notice_on_later_tick() {
+        let mut h = connected();
+        for t in [1, 10] {
+            at(&mut h, t, Input::Lost);
+            at(&mut h, t + 1, Input::Connected("High"));
+        }
+        assert_eq!(at(&mut h, 20, Input::Lost), None);
+        assert_eq!(at(&mut h, 25, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 26, Input::Connected("High")), Some(Event::Recovery));
+        assert_eq!(at(&mut h, 27, Input::Tick), Some(Event::Repeated(3)));
+        assert_eq!(at(&mut h, 28, Input::Tick), None);
+    }
+    #[test]
+    fn pending_repeated_notice_waits_for_reconnection() {
+        let mut h = connected();
+        for t in [1, 10] {
+            at(&mut h, t, Input::Lost);
+            at(&mut h, t + 1, Input::Connected("High"));
+        }
+        at(&mut h, 20, Input::Lost);
+        assert_eq!(at(&mut h, 25, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 26, Input::Connected("High")), Some(Event::Recovery));
+        assert_eq!(at(&mut h, 27, Input::Lost), None);
+        assert_eq!(at(&mut h, 28, Input::Tick), None);
+        assert_eq!(at(&mut h, 29, Input::Connected("High")), Some(Event::Repeated(3)));
+        assert_eq!(at(&mut h, 30, Input::Tick), None);
+    }
+    #[test]
+    fn slow_then_repeated_notice_on_later_tick() {
+        let mut h = connected();
+        for t in [1, 10] {
+            at(&mut h, t, Input::Lost);
+            at(&mut h, t + 1, Input::Connected("High"));
+        }
+        at(&mut h, 20, Input::Lost);
+        assert_eq!(at(&mut h, 21, Input::Connected("Full")), Some(Event::Slow));
+        assert_eq!(at(&mut h, 22, Input::Tick), Some(Event::Repeated(3)));
+        assert_eq!(at(&mut h, 23, Input::Connected("High")), None);
+    }
+    #[test]
+    fn delayed_tick_keeps_both_outage_notices() {
+        let mut h = connected();
+        at(&mut h, 1, Input::Lost);
+        assert_eq!(at(&mut h, 31, Input::Tick), Some(Event::Lost));
+        assert_eq!(at(&mut h, 32, Input::Tick), Some(Event::StillGone));
+        assert_eq!(at(&mut h, 33, Input::Connected("High")), Some(Event::Recovery));
+        assert_eq!(at(&mut h, 34, Input::Tick), None);
     }
     #[test]
     fn startup_and_recovery() {

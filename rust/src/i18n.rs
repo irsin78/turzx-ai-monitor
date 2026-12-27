@@ -778,27 +778,27 @@ pub fn panel_notification(event: crate::notify::Event) -> (&'static str, String)
 fn panel_notification_for(code: &str, event: crate::notify::Event) -> (&'static str, String) {
     use crate::notify::Event;
     let text = match code {
-        "en" => ["Panel disconnected. Drops since the last notice: {}.", "The panel is still disconnected. Check the USB cable and port.", "No panel found after one minute. Check the USB cable and port.", "Slow USB connection. Replug the panel or try another cable or port.", "The panel is back at normal USB speed.", "Panel disconnected."],
-        "ko" => ["패널 연결이 끊겼습니다. 지난 알림 이후 끊김: {}회.", "패널이 30초 넘게 연결되지 않습니다. USB 케이블과 포트를 확인하세요.", "시작 후 1분 동안 패널을 찾지 못했습니다. USB 케이블과 포트를 확인하세요.", "USB 연결 속도가 느립니다. 패널을 다시 꽂거나 다른 케이블·포트를 사용해 보세요.", "패널이 정상 USB 속도로 다시 연결되었습니다.", "패널 연결이 끊겼습니다."],
-        "ja" => ["パネルが切断されました。前回の通知以降の切断: {}回。", "パネルがまだ接続されません。USBケーブルとポートを確認してください。", "起動から1分経ってもパネルが見つかりません。USBケーブルとポートを確認してください。", "USB接続が低速です。挿し直すか、別のケーブルやポートをお試しください。", "パネルが通常のUSB速度で再接続されました。", "パネルが切断されました。"],
-        "zh-CN" => ["面板已断开。自上次通知以来断开次数：{}。", "面板仍未连接。请检查USB线缆和端口。", "启动一分钟后仍未找到面板。请检查USB线缆和端口。", "USB连接速度较慢。请重新插拔或尝试其他线缆或端口。", "面板已恢复正常USB速度。", "面板已断开。"],
-        "zh-TW" => ["面板已中斷連線。自上次通知以來中斷次數：{}。", "面板仍未連線。請檢查USB線材與連接埠。", "啟動一分鐘後仍未找到面板。請檢查USB線材與連接埠。", "USB連線速度較慢。請重新插拔或嘗試其他線材或連接埠。", "面板已恢復正常USB速度。", "面板已中斷連線。"],
-        "es" => ["Panel desconectado. Desconexiones desde el último aviso: {}.", "El panel sigue desconectado. Revisa el cable y el puerto USB.", "No se encontró el panel tras un minuto. Revisa el cable y el puerto USB.", "Conexión USB lenta. Reconecta el panel o prueba otro cable o puerto.", "El panel vuelve a funcionar a la velocidad USB normal.", "Panel desconectado."],
-        "fr" => ["Panneau déconnecté. Coupures depuis la dernière alerte : {}.", "Le panneau reste déconnecté. Vérifiez le câble et le port USB.", "Aucun panneau détecté après une minute. Vérifiez le câble et le port USB.", "Connexion USB lente. Rebranchez le panneau ou essayez un autre câble ou port.", "Le panneau est reconnecté à une vitesse USB normale.", "Panneau déconnecté."],
-        "de" => ["Panel getrennt. Trennungen seit der letzten Meldung: {}.", "Das Panel ist weiterhin getrennt. USB-Kabel und Anschluss prüfen.", "Nach einer Minute kein Panel gefunden. USB-Kabel und Anschluss prüfen.", "Langsame USB-Verbindung. Panel neu anschließen oder anderes Kabel bzw. anderen Anschluss versuchen.", "Das Panel ist wieder mit normaler USB-Geschwindigkeit verbunden.", "Panel getrennt."],
-        "it" => ["Pannello scollegato. Disconnessioni dall’ultimo avviso: {}.", "Il pannello è ancora scollegato. Controlla il cavo e la porta USB.", "Nessun pannello trovato dopo un minuto. Controlla il cavo e la porta USB.", "Connessione USB lenta. Ricollega il pannello o prova un altro cavo o porta.", "Il pannello è tornato alla normale velocità USB.", "Pannello scollegato."],
-        "pt" => ["Painel desconectado. Desconexões desde o último aviso: {}.", "O painel continua desconectado. Verifique o cabo e a porta USB.", "Painel não encontrado após um minuto. Verifique o cabo e a porta USB.", "Conexão USB lenta. Reconecte o painel ou tente outro cabo ou porta.", "O painel voltou à velocidade USB normal.", "Painel desconectado."],
-        "ru" => ["Панель отключена. Отключений после прошлого уведомления: {}.", "Панель всё ещё отключена. Проверьте USB-кабель и порт.", "Панель не найдена через минуту после запуска. Проверьте USB-кабель и порт.", "Медленное USB-соединение. Подключите панель заново или смените кабель либо порт.", "Панель снова подключена с нормальной скоростью USB.", "Панель отключена."],
-        "pl" => ["Panel odłączony. Rozłączenia od ostatniego powiadomienia: {}.", "Panel nadal jest odłączony. Sprawdź kabel i port USB.", "Nie znaleziono panelu po minucie. Sprawdź kabel i port USB.", "Wolne połączenie USB. Podłącz panel ponownie lub spróbuj innego kabla lub portu.", "Panel znów działa z normalną prędkością USB.", "Panel odłączony."],
-        "tr" => ["Panel bağlantısı kesildi. Son bildirimden bu yana kesinti: {}.", "Panel hâlâ bağlı değil. USB kablosunu ve bağlantı noktasını kontrol edin.", "Bir dakika sonra panel bulunamadı. USB kablosunu ve bağlantı noktasını kontrol edin.", "Yavaş USB bağlantısı. Paneli yeniden takın veya başka kablo ya da bağlantı noktası deneyin.", "Panel normal USB hızında yeniden bağlandı.", "Panel bağlantısı kesildi."],
-        "nl" => ["Paneel losgekoppeld. Onderbrekingen sinds de vorige melding: {}.", "Het paneel is nog losgekoppeld. Controleer de USB-kabel en poort.", "Na een minuut geen paneel gevonden. Controleer de USB-kabel en poort.", "Trage USB-verbinding. Sluit het paneel opnieuw aan of probeer een andere kabel of poort.", "Het paneel is weer verbonden met normale USB-snelheid.", "Paneel losgekoppeld."],
-        "vi" => ["Màn hình đã ngắt kết nối. Số lần ngắt từ thông báo trước: {}.", "Màn hình vẫn chưa kết nối. Hãy kiểm tra cáp và cổng USB.", "Không tìm thấy màn hình sau một phút. Hãy kiểm tra cáp và cổng USB.", "Kết nối USB chậm. Hãy cắm lại hoặc thử cáp hay cổng khác.", "Màn hình đã kết nối lại với tốc độ USB bình thường.", "Màn hình đã ngắt kết nối."],
-        "id" => ["Panel terputus. Jumlah putus sejak pemberitahuan terakhir: {}.", "Panel masih terputus. Periksa kabel dan port USB.", "Panel tidak ditemukan setelah satu menit. Periksa kabel dan port USB.", "Koneksi USB lambat. Sambungkan ulang panel atau coba kabel atau port lain.", "Panel tersambung kembali dengan kecepatan USB normal.", "Panel terputus."],
+        "en" => ["The panel connection keeps dropping briefly ({} times in the last hour). Check the USB cable and port.", "The panel is still disconnected. Check the USB cable and port.", "No panel found after one minute. Check the USB cable and port.", "Slow USB connection. Replug the panel or try another cable or port.", "The panel is back at normal USB speed.", "Panel disconnected."],
+        "ko" => ["패널 연결이 순간적으로 자주 끊깁니다(최근 1시간 {}회). USB 케이블과 포트를 확인하세요.", "패널이 30초 넘게 연결되지 않습니다. USB 케이블과 포트를 확인하세요.", "시작 후 1분 동안 패널을 찾지 못했습니다. USB 케이블과 포트를 확인하세요.", "USB 연결 속도가 느립니다. 패널을 다시 꽂거나 다른 케이블·포트를 사용해 보세요.", "패널이 정상 USB 속도로 다시 연결되었습니다.", "패널 연결이 끊겼습니다."],
+        "ja" => ["パネルの接続が頻繁に一時切断されます（過去1時間に{}回）。USBケーブルとポートを確認してください。", "パネルがまだ接続されません。USBケーブルとポートを確認してください。", "起動から1分経ってもパネルが見つかりません。USBケーブルとポートを確認してください。", "USB接続が低速です。挿し直すか、別のケーブルやポートをお試しください。", "パネルが通常のUSB速度で再接続されました。", "パネルが切断されました。"],
+        "zh-CN" => ["面板连接频繁短暂中断（最近1小时{}次）。请检查USB线缆和端口。", "面板仍未连接。请检查USB线缆和端口。", "启动一分钟后仍未找到面板。请检查USB线缆和端口。", "USB连接速度较慢。请重新插拔或尝试其他线缆或端口。", "面板已恢复正常USB速度。", "面板已断开。"],
+        "zh-TW" => ["面板連線頻繁短暫中斷（最近1小時{}次）。請檢查USB線材與連接埠。", "面板仍未連線。請檢查USB線材與連接埠。", "啟動一分鐘後仍未找到面板。請檢查USB線材與連接埠。", "USB連線速度較慢。請重新插拔或嘗試其他線材或連接埠。", "面板已恢復正常USB速度。", "面板已中斷連線。"],
+        "es" => ["La conexión del panel se corta brevemente con frecuencia ({} veces en la última hora). Revisa el cable y el puerto USB.", "El panel sigue desconectado. Revisa el cable y el puerto USB.", "No se encontró el panel tras un minuto. Revisa el cable y el puerto USB.", "Conexión USB lenta. Reconecta el panel o prueba otro cable o puerto.", "El panel vuelve a funcionar a la velocidad USB normal.", "Panel desconectado."],
+        "fr" => ["La connexion du panneau se coupe brièvement et souvent ({} fois en une heure). Vérifiez le câble et le port USB.", "Le panneau reste déconnecté. Vérifiez le câble et le port USB.", "Aucun panneau détecté après une minute. Vérifiez le câble et le port USB.", "Connexion USB lente. Rebranchez le panneau ou essayez un autre câble ou port.", "Le panneau est reconnecté à une vitesse USB normale.", "Panneau déconnecté."],
+        "de" => ["Die Panel-Verbindung bricht häufig kurz ab ({} Mal in der letzten Stunde). USB-Kabel und Anschluss prüfen.", "Das Panel ist weiterhin getrennt. USB-Kabel und Anschluss prüfen.", "Nach einer Minute kein Panel gefunden. USB-Kabel und Anschluss prüfen.", "Langsame USB-Verbindung. Panel neu anschließen oder anderes Kabel bzw. anderen Anschluss versuchen.", "Das Panel ist wieder mit normaler USB-Geschwindigkeit verbunden.", "Panel getrennt."],
+        "it" => ["La connessione del pannello si interrompe spesso per un attimo ({} volte nell’ultima ora). Controlla il cavo e la porta USB.", "Il pannello è ancora scollegato. Controlla il cavo e la porta USB.", "Nessun pannello trovato dopo un minuto. Controlla il cavo e la porta USB.", "Connessione USB lenta. Ricollega il pannello o prova un altro cavo o porta.", "Il pannello è tornato alla normale velocità USB.", "Pannello scollegato."],
+        "pt" => ["A conexão do painel cai brevemente com frequência ({} vezes na última hora). Verifique o cabo e a porta USB.", "O painel continua desconectado. Verifique o cabo e a porta USB.", "Painel não encontrado após um minuto. Verifique o cabo e a porta USB.", "Conexão USB lenta. Reconecte o painel ou tente outro cabo ou porta.", "O painel voltou à velocidade USB normal.", "Painel desconectado."],
+        "ru" => ["Связь с панелью часто ненадолго пропадает ({} раз за последний час). Проверьте USB-кабель и порт.", "Панель всё ещё отключена. Проверьте USB-кабель и порт.", "Панель не найдена через минуту после запуска. Проверьте USB-кабель и порт.", "Медленное USB-соединение. Подключите панель заново или смените кабель либо порт.", "Панель снова подключена с нормальной скоростью USB.", "Панель отключена."],
+        "pl" => ["Połączenie panelu często na chwilę zanika ({} razy w ostatniej godzinie). Sprawdź kabel i port USB.", "Panel nadal jest odłączony. Sprawdź kabel i port USB.", "Nie znaleziono panelu po minucie. Sprawdź kabel i port USB.", "Wolne połączenie USB. Podłącz panel ponownie lub spróbuj innego kabla lub portu.", "Panel znów działa z normalną prędkością USB.", "Panel odłączony."],
+        "tr" => ["Panel bağlantısı sık sık kısa süreli kesiliyor (son saatte {} kez). USB kablosunu ve bağlantı noktasını kontrol edin.", "Panel hâlâ bağlı değil. USB kablosunu ve bağlantı noktasını kontrol edin.", "Bir dakika sonra panel bulunamadı. USB kablosunu ve bağlantı noktasını kontrol edin.", "Yavaş USB bağlantısı. Paneli yeniden takın veya başka kablo ya da bağlantı noktası deneyin.", "Panel normal USB hızında yeniden bağlandı.", "Panel bağlantısı kesildi."],
+        "nl" => ["De paneelverbinding valt vaak kort weg ({} keer in het afgelopen uur). Controleer de USB-kabel en poort.", "Het paneel is nog losgekoppeld. Controleer de USB-kabel en poort.", "Na een minuut geen paneel gevonden. Controleer de USB-kabel en poort.", "Trage USB-verbinding. Sluit het paneel opnieuw aan of probeer een andere kabel of poort.", "Het paneel is weer verbonden met normale USB-snelheid.", "Paneel losgekoppeld."],
+        "vi" => ["Kết nối màn hình thường xuyên ngắt trong chốc lát ({} lần trong giờ qua). Hãy kiểm tra cáp và cổng USB.", "Màn hình vẫn chưa kết nối. Hãy kiểm tra cáp và cổng USB.", "Không tìm thấy màn hình sau một phút. Hãy kiểm tra cáp và cổng USB.", "Kết nối USB chậm. Hãy cắm lại hoặc thử cáp hay cổng khác.", "Màn hình đã kết nối lại với tốc độ USB bình thường.", "Màn hình đã ngắt kết nối."],
+        "id" => ["Koneksi panel sering terputus sesaat ({} kali dalam satu jam terakhir). Periksa kabel dan port USB.", "Panel masih terputus. Periksa kabel dan port USB.", "Panel tidak ditemukan setelah satu menit. Periksa kabel dan port USB.", "Koneksi USB lambat. Sambungkan ulang panel atau coba kabel atau port lain.", "Panel tersambung kembali dengan kecepatan USB normal.", "Panel terputus."],
         _ => unreachable!("supported language"),
     };
     let body = match event {
-        Event::Lost(0..=1) => text[5].into(),
-        Event::Lost(count) => text[0].replace("{}", &count.to_string()),
+        Event::Lost => text[5].into(),
+        Event::Repeated(count) => text[0].replace("{}", &count.to_string()),
         Event::StillGone => text[1].into(),
         Event::NotFound => text[2].into(),
         Event::Slow => text[3].into(),
@@ -813,16 +813,22 @@ mod panel_notification_tests {
     use crate::notify::Event;
 
     #[test]
-    fn single_drop_omits_count_in_every_language() {
-        assert_eq!(panel_notification_for("ko", Event::Lost(1)).1, "패널 연결이 끊겼습니다.");
-        assert_eq!(panel_notification_for("en", Event::Lost(1)).1, "Panel disconnected.");
+    fn repeated_drop_count_and_balloon_limits_in_every_language() {
+        assert_eq!(panel_notification_for("ko", Event::Lost).1, "패널 연결이 끊겼습니다.");
+        assert_eq!(panel_notification_for("en", Event::Lost).1, "Panel disconnected.");
+        assert_eq!(panel_notification_for("ko", Event::Repeated(3)).1,
+            "패널 연결이 순간적으로 자주 끊깁니다(최근 1시간 3회). USB 케이블과 포트를 확인하세요.");
         for language in LANGUAGES {
-            let single = panel_notification_for(language.code, Event::Lost(1)).1;
-            let multiple = panel_notification_for(language.code, Event::Lost(2)).1;
+            let single = panel_notification_for(language.code, Event::Lost).1;
+            let multiple = panel_notification_for(language.code, Event::Repeated(3)).1;
             assert!(!single.chars().any(|c| c.is_ascii_digit()), "{}", language.code);
-            assert!(multiple.starts_with(&single), "{}", language.code);
-            assert!(multiple.contains('2'), "{}", language.code);
-            assert!(multiple.len() > single.len(), "{}", language.code);
+            assert!(multiple.contains('3'), "{}", language.code);
+            for event in [Event::Lost, Event::Repeated(u32::MAX), Event::StillGone, Event::NotFound, Event::Slow, Event::Recovery] {
+                let (title, body) = panel_notification_for(language.code, event);
+                assert!(title.encode_utf16().count() <= 63, "{}", language.code);
+                assert!(body.encode_utf16().count() <= 255, "{}", language.code);
+                assert!(!body.contains("{}"), "{}", language.code);
+            }
         }
     }
 }
